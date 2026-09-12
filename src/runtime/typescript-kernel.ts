@@ -15,6 +15,8 @@ import {
 import { guestTypeDeclarations } from "./guest-types.js";
 import { buildDynamicGuestDeclarations } from "./dynamic-guest-types.js";
 import { buildCoreOverrideGuestDeclarations, type FabricCoreOverrideTypeSource } from "./core-override-guest-types.js";
+import { buildPriorGuestDeclarations } from "./prior-guest-types.js";
+import type { FabricPriorCall } from "./kernel.js";
 
 const strictnessFor = (mode: FabricExecutorTypeCheckMode): FabricTypeCheckStrictness =>
   mode === "strict" ? "strict" : "lenient";
@@ -41,6 +43,7 @@ export class TypeScriptKernelRuntime implements FabricKernelRuntime {
     includeTypeCorrectness = false,
     codemodeProfile: "additive" | "native" = "additive",
     typeCheckMode: FabricExecutorTypeCheckMode = "full",
+    prior: readonly FabricPriorCall[] = [],
   ): { code: string; checked: FabricTypeCheckResult } {
     // Native scripts are JavaScript, not repaired/type-checked TypeScript.
     // Dispatch still validates every tool argument and applies all policy.
@@ -53,6 +56,7 @@ export class TypeScriptKernelRuntime implements FabricKernelRuntime {
       excludeGlobals: unavailable,
       dynamic: buildDynamicGuestDeclarations(sources),
       ...(coreOverrides ? { coreOverrides } : {}),
+      prior: buildPriorGuestDeclarations(prior),
     });
     const checked = typeCheckMode === "fast" && !includeTypeCorrectness
       ? fastTypeCheckFabricCode(code, declarations, {

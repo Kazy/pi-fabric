@@ -14,7 +14,7 @@ const KNOWN_STANDARD_GLOBALS: ReadonlySet<string> = new Set([
   "pi", "tools", "nativeTools", "fabric", "mcp", "memory", "state", "mesh", "agents",
   "schema", "compact", "thinking", "decisions", "programs", "components", "tasks",
   "cache", "sessions", "prewalk", "jev", "extensions", "workflow", "council", "rlm",
-  "budget", "program", "agent", "parallel", "pipeline", "phase", "log", "print",
+  "budget", "program", "agent", "parallel", "pipeline", "phase", "log", "print", "prior",
   "console", "π", "Promise", "Array", "Object", "Map", "Set", "WeakMap", "WeakSet",
   "RegExp", "Date", "Math", "JSON", "Number", "String", "Boolean", "Error", "TypeError",
   "RangeError", "SyntaxError", "ReferenceError", "Symbol", "BigInt", "URL",
