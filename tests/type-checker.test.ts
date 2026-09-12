@@ -6,6 +6,7 @@ import {
   normalizeTypeScriptPath,
   typeCheckFabricCode,
 } from "../src/runtime/type-checker.js";
+import { TypeScriptKernelRuntime } from "../src/runtime/typescript-kernel.js";
 
 describe("Fabric guest type checker", () => {
   it("types explicit opt-in shell monitors and generic task controls", () => {
@@ -255,6 +256,65 @@ const out = await parallel(items, ({ q, n }) => agent(q + ":" + n, { label: q })
 return out;
 `,
       GUEST_TYPE_DECLARATIONS,
+    );
+    expect(result.errors).toEqual([]);
+  });
+
+  it("defers property misses to runtime in lenient mode", () => {
+    const result = typeCheckFabricCode(
+      'const r = await pi.read("a.md"); return r.content ?? "";',
+      GUEST_TYPE_DECLARATIONS,
+    );
+    expect(result.errors).toEqual([]);
+  });
+
+  it("rejects property access that does not exist on a guest result in strict mode", () => {
+    const cases: Array<[string, RegExp]> = [
+      ['const r = await pi.read("a.md"); return r.content ?? "";', /content/],
+      ['const r = await pi.bash("ls"); return r.trim();', /trim/],
+      ['const r = await pi.bash("ls"); return r.outpt;', /outpt/],
+      ['return pi.bsh({ command: "ls" });', /bsh/],
+    ];
+    for (const [code, expected] of cases) {
+      const result = typeCheckFabricCode(code, GUEST_TYPE_DECLARATIONS, false, "strict");
+      expect(result.errors.length, code).toBeGreaterThan(0);
+      expect(result.errors[0]?.message, code).toMatch(expected);
+      expect(result.errors[0]?.line, code).toBe(1);
+    }
+  });
+
+  it("carries executor.typeCheck from the kernel to the checker", () => {
+    const runtime = new TypeScriptKernelRuntime("quickjs");
+    try {
+      const code = 'const r = await pi.read("a.md"); return r.content ?? "";';
+      const prepare = (mode: "full" | "fast" | "strict") =>
+        runtime.prepare(code, true, [], {}, [], false, "additive", mode).checked.errors;
+      expect(prepare("strict")[0]?.message).toMatch(/content/);
+      // A strict checker cached for the same declarations must not leak into full.
+      expect(prepare("full")).toEqual([]);
+      expect(prepare("fast")).toEqual([]);
+      expect(prepare("strict").length).toBeGreaterThan(0);
+    } finally {
+      runtime.dispose();
+    }
+  });
+
+  it("strict mode still accepts unknown results, settled-result narrowing, and dynamic namespaces", () => {
+    const result = typeCheckFabricCode(
+      `
+const r = await pi.bash("ls");
+const code = r.ok ? r.output : r.exitCode;
+const parsed = JSON.parse(r.output);
+const viaMcp = await mcp.anything.goes({ x: 1 });
+const viaExt = await extensions.whatever({ y: 2 });
+const [a, b] = await Promise.all([pi.read("a"), pi.grep("x", "src", 5)]);
+let later: string;
+if (r.ok) later = r.output; else later = "";
+return { code, parsed: parsed.nested.deep, viaMcp: viaMcp.anything, viaExt: viaExt.text, a, b, later };
+`,
+      GUEST_TYPE_DECLARATIONS,
+      false,
+      "strict",
     );
     expect(result.errors).toEqual([]);
   });

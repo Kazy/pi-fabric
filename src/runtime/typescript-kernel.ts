@@ -10,10 +10,14 @@ import {
   typeCheckFabricCode,
   wrapFabricGuestCode,
   type FabricTypeCheckResult,
+  type FabricTypeCheckStrictness,
 } from "./type-checker.js";
 import { guestTypeDeclarations } from "./guest-types.js";
 import { buildDynamicGuestDeclarations } from "./dynamic-guest-types.js";
 import { buildCoreOverrideGuestDeclarations, type FabricCoreOverrideTypeSource } from "./core-override-guest-types.js";
+
+const strictnessFor = (mode: FabricExecutorTypeCheckMode): FabricTypeCheckStrictness =>
+  mode === "strict" ? "strict" : "lenient";
 
 // TypeScript is one kernel, with several JavaScript execution engines.
 // Keep compiler and guest declaration dependencies behind this lazy boundary.
@@ -56,7 +60,7 @@ export class TypeScriptKernelRuntime implements FabricKernelRuntime {
           providerGlobals: sources.providers?.map((entry) => entry.provider) ?? [],
           includeTypeCorrectness,
         })
-      : typeCheckFabricCode(code, declarations, includeTypeCorrectness);
+      : typeCheckFabricCode(code, declarations, includeTypeCorrectness, strictnessFor(typeCheckMode));
     return { code, checked };
   }
 
@@ -82,10 +86,10 @@ export class TypeScriptKernelRuntime implements FabricKernelRuntime {
       providerGlobals: options.providerGlobals,
       memoryLimitBytes: options.memoryLimitBytes,
     });
-    if (options.codemodeProfile !== "native" && options.typeCheckMode === "full") {
+    if (options.codemodeProfile !== "native" && options.typeCheckMode !== "fast") {
       prewarmTypeChecker(guestTypeDeclarations(options.fullCodeMode, {
         excludeGlobals: options.unavailable,
-      }));
+      }), strictnessFor(options.typeCheckMode));
     }
   }
 

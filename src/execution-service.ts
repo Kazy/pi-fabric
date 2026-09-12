@@ -37,6 +37,7 @@ import {
   MAX_AGENT_TIMEOUT_MS,
   MIN_AGENT_TIMEOUT_MS,
   type FabricConfig,
+  type FabricExecutorTypeCheckMode,
 } from "./config.js";
 import {
   type ActionRegistry,
@@ -325,7 +326,7 @@ interface PrecompiledProgramEntry {
   runtimeKind: string;
   fullCodeMode: boolean;
   codemodeProfile: "additive" | "native";
-  typeCheckMode: "full" | "fast";
+  typeCheckMode: FabricExecutorTypeCheckMode;
   preparedCode: string;
   checked: FabricTypeCheckResult;
   guestTypeSources: FabricGuestTypeSources;

@@ -27,6 +27,10 @@ const KNOWN_STANDARD_GLOBALS: ReadonlySet<string> = new Set([
 // The Worker-safe half (no node:path) lives in transpile.ts; re-exported for existing importers.
 export { transpileFabricCodeWithSourceMap, wrapFabricGuestCode, type FabricTranspileResult } from "./transpile.js";
 
+// "strict" also reports property misses on guest results; see
+// FabricExecutorTypeCheckMode.
+export type FabricTypeCheckStrictness = "lenient" | "strict";
+
 export interface FabricTypeError {
   line: number;
   column: number;
@@ -40,13 +44,15 @@ export interface FabricTypeCheckResult {
   payloadKeys?: readonly string[];
 }
 
-const compilerOptions: ts.CompilerOptions = {
+const compilerOptionsFor = (mode: FabricTypeCheckStrictness): ts.CompilerOptions => ({
   target: ts.ScriptTarget.ES2022,
   module: ts.ModuleKind.ESNext,
   moduleResolution: ts.ModuleResolutionKind.NodeNext,
   strict: false,
   noImplicitAny: false,
-  strictNullChecks: false,
+  // Strict mode needs settled bash results to narrow on `r.ok`; the null
+  // diagnostics this enables are suppressed separately.
+  strictNullChecks: mode === "strict",
   strictFunctionTypes: false,
   strictBindCallApply: false,
   alwaysStrict: false,
@@ -57,27 +63,36 @@ const compilerOptions: ts.CompilerOptions = {
   sourceMap: true,
   skipLibCheck: true,
   lib: ["lib.es2022.d.ts"],
-};
+});
 
-const TYPE_CORRECTNESS_CODES = new Set<number>([
-  2339, 2551,
+const TYPE_CORRECTNESS_CODES = [
   2322, 2345, 2367,
   2531, 2532, 18047, 18048,
   7006, 7008, 7019, 7031, 7032, 7033, 7034,
-]);
+];
+// Property misses are the only signal that catches `.content` on a read
+// string or `.trim()` on a bash envelope; lenient mode leaves them to runtime.
+const PROPERTY_MISS_CODES = [2339, 2551];
+const STRICT_NULL_CODES = [2454, 2488, 2533, 2721, 2722, 18046];
+
+const suppressedCodesFor = (mode: FabricTypeCheckStrictness): Set<number> =>
+  new Set([
+    ...TYPE_CORRECTNESS_CODES,
+    ...(mode === "strict" ? STRICT_NULL_CODES : PROPERTY_MISS_CODES),
+  ]);
 
 let nextCheckerId = 0;
 
 export const normalizeTypeScriptPath = (fileName: string): string =>
   fileName.replaceAll("\\", "/");
 
-// TypeScript's own lib declarations are identical for every checker (the
-// compiler options above are fixed), and parsed they are several megabytes.
+// TypeScript's own lib declarations are identical for every checker (both
+// modes share target and lib), and parsed they are several megabytes.
 // TypeScript's DocumentRegistry shares bound source files across programs the
 // same way. Other files a guest program reaches stay per checker, so evicting
 // a checker still releases them.
 const libDirectory = `${normalizeTypeScriptPath(
-  path.dirname(ts.getDefaultLibFilePath(compilerOptions)),
+  path.dirname(ts.getDefaultLibFilePath(compilerOptionsFor("lenient"))),
 )}/`;
 const sharedLibFiles = new Map<string, ts.SourceFile>();
 const isLibFile = (fileName: string): boolean =>
@@ -87,7 +102,9 @@ const isLibFile = (fileName: string): boolean =>
 class FabricTypeChecker {
   readonly #guestFile: string;
   readonly #declarationFile: string;
-  readonly #baseHost = ts.createCompilerHost(compilerOptions, true);
+  readonly #options: ts.CompilerOptions;
+  readonly #suppressed: Set<number>;
+  readonly #baseHost: ts.CompilerHost;
   readonly #stableFiles = new Map<string, ts.SourceFile>();
   readonly #declarationSource: ts.SourceFile;
   readonly #host: ts.CompilerHost;
@@ -95,7 +112,10 @@ class FabricTypeChecker {
   #sourceFile: ts.SourceFile;
   #program: ts.Program | undefined;
 
-  constructor(readonly declarations: string) {
+  constructor(readonly declarations: string, mode: FabricTypeCheckStrictness) {
+    this.#options = compilerOptionsFor(mode);
+    this.#suppressed = suppressedCodesFor(mode);
+    this.#baseHost = ts.createCompilerHost(this.#options, true);
     const id = ++nextCheckerId;
     this.#guestFile = normalizeTypeScriptPath(path.resolve(`/__pi_fabric_guest_${id}.ts`));
     this.#declarationFile = normalizeTypeScriptPath(
@@ -158,7 +178,7 @@ class FabricTypeChecker {
     );
     const program = ts.createProgram({
       rootNames: [this.#declarationFile, this.#guestFile],
-      options: compilerOptions,
+      options: this.#options,
       host: this.#host,
       ...(this.#program ? { oldProgram: this.#program } : {}),
     });
@@ -167,7 +187,7 @@ class FabricTypeChecker {
       ...program.getSyntacticDiagnostics(this.#sourceFile),
       ...program
         .getSemanticDiagnostics(this.#sourceFile)
-        .filter((diagnostic) => includeTypeCorrectness || !TYPE_CORRECTNESS_CODES.has(diagnostic.code)),
+        .filter((diagnostic) => includeTypeCorrectness || !this.#suppressed.has(diagnostic.code)),
     ];
     const errors = diagnostics.map((diagnostic) => {
       const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n");
@@ -201,15 +221,16 @@ class FabricTypeChecker {
 const checkerCache = new Map<string, FabricTypeChecker>();
 const MAX_CHECKERS = 4;
 
-const checkerFor = (declarations: string): FabricTypeChecker => {
-  const cached = checkerCache.get(declarations);
+const checkerFor = (declarations: string, mode: FabricTypeCheckStrictness): FabricTypeChecker => {
+  const key = `${mode}\n${declarations}`;
+  const cached = checkerCache.get(key);
   if (cached) {
-    checkerCache.delete(declarations);
-    checkerCache.set(declarations, cached);
+    checkerCache.delete(key);
+    checkerCache.set(key, cached);
     return cached;
   }
-  const checker = new FabricTypeChecker(declarations);
-  checkerCache.set(declarations, checker);
+  const checker = new FabricTypeChecker(declarations, mode);
+  checkerCache.set(key, checker);
   while (checkerCache.size > MAX_CHECKERS) {
     const oldest = checkerCache.keys().next().value as string | undefined;
     if (oldest === undefined) break;
@@ -223,14 +244,14 @@ export const typeCheckFabricCode = (
   code: string,
   declarations: string,
   includeTypeCorrectness = false,
-): FabricTypeCheckResult => checkerFor(declarations).check(code, includeTypeCorrectness);
+  mode: FabricTypeCheckStrictness = "lenient",
+): FabricTypeCheckResult => checkerFor(declarations, mode).check(code, includeTypeCorrectness);
 
 /** Pre-warm the cached TypeScript program for `declarations` while tool arguments stream. */
-export const prewarmTypeChecker = (declarations: string): void => {
-  const existing = checkerCache.get(declarations);
-  if (existing) return;
+export const prewarmTypeChecker = (declarations: string, mode: FabricTypeCheckStrictness = "lenient"): void => {
+  if (checkerCache.has(`${mode}\n${declarations}`)) return;
   try {
-    checkerFor(declarations).check("return 0;", false);
+    checkerFor(declarations, mode).check("return 0;", false);
   } catch {
     // Pre-warming is opportunistic; real execution will check normally.
   }

@@ -59,7 +59,7 @@ type FabricToolDisplayMode = "full" | "compact";
 export type FabricResultFormat = "auto" | "yaml" | "json" | "text";
 export type FabricPrewalkMode = "in-place" | "trajectory";
 export type FabricExecutorRuntime = "quickjs" | "node-process" | "bun-process";
-export type FabricExecutorTypeCheckMode = "full" | "fast";
+export type FabricExecutorTypeCheckMode = "full" | "fast" | "strict";
 export type FabricConfigScope = "global" | "project";
 type FabricCompactionEngine = "pi" | "fabric";
 type FabricActorScope = "project" | "session";
@@ -80,7 +80,7 @@ interface FabricExecutorConfig {
   runtime: FabricExecutorRuntime;
   /** Add native tool aliases, or opt into Pi's script-level naming/result ergonomics. */
   codemodeProfile: "additive" | "native";
-  /** TypeScript pre-execution gate: "full" (default, incremental tsc) or "fast" (Node C++ stripTypeScriptTypes + lexical global guard with tsc fallback on error). */
+  /** TypeScript pre-execution gate: "full" (default, incremental tsc), "fast" (Node C++ stripTypeScriptTypes + lexical global guard with tsc fallback on error), or "strict" (full, and also rejects property misses on guest results before execution). */
   typeCheck: FabricExecutorTypeCheckMode;
   /** Bypass tsc + QuickJS for pure literal single-call or flat Promise.all forwarding programs while preserving the full registry/approval/audit pipeline. */
   zeroVmBypass: boolean;
@@ -1239,7 +1239,7 @@ export const normalizeFabricConfig = (input: Record<string, unknown>): FabricCon
       },
       runtime: executorRuntime,
       codemodeProfile: executor.codemodeProfile === "native" ? "native" : "additive",
-      typeCheck: executor.typeCheck === "fast" ? "fast" : "full",
+      typeCheck: executor.typeCheck === "fast" || executor.typeCheck === "strict" ? executor.typeCheck : "full",
       zeroVmBypass: booleanValue(
         executor.zeroVmBypass,
         DEFAULT_FABRIC_CONFIG.executor.zeroVmBypass,

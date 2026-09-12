@@ -207,6 +207,15 @@ describe("Fabric configuration", () => {
     expect(invalid.executor.runtime).toBe("quickjs");
   });
 
+  it("normalizes the executor type-check mode", () => {
+    expect(DEFAULT_FABRIC_CONFIG.executor.typeCheck).toBe("full");
+    expect(normalizeFabricConfig({ executor: { typeCheck: "strict" } }).executor.typeCheck).toBe("strict");
+    expect(normalizeFabricConfig({ executor: { typeCheck: "fast" } }).executor.typeCheck).toBe("fast");
+    // The pre-merge spelling of the default must not silently become strict or fast.
+    expect(normalizeFabricConfig({ executor: { typeCheck: "lenient" } }).executor.typeCheck).toBe("full");
+    expect(normalizeFabricConfig({ executor: { typeCheck: "yolo" } }).executor.typeCheck).toBe("full");
+  });
+
   it("normalizes a dedicated prewalk executor model", () => {
     expect(
       normalizeFabricConfig({ prewalk: { model: "anthropic/executor" } }).prewalk,
