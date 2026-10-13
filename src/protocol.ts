@@ -1505,6 +1505,8 @@ export interface FabricInvocationContext {
   humanWait?: (<T>(wait: () => Promise<T>) => Promise<T>) | undefined;
   /** Host-selected result projection; never an action argument or an authority grant. */
   nativeToolResult?: boolean;
+  /** The registry's bound on this call's JSON-encoded result. Larger results become a fabricTruncated object. */
+  maxResultChars?: number;
   cwd: string;
   signal: AbortSignal | undefined;
   parentToolCallId: string;
