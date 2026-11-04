@@ -113,6 +113,7 @@ import { boundModelOutput, outputFormatBudget } from "./output-budget.js";
 import { formatFabricValue } from "./ui/structured.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { childExtensionPath } from "./runtime-paths.js";
 import { captureLoadedFileIdentity } from "./build-identity.js";
 import { installFabricCrashGuard } from "./core/crash-guard.js";
 
@@ -140,7 +141,7 @@ export function createFabricExtension(entryUrl: string) {
 const FABRIC_EXTENSION_ENTRY_PATH = path.resolve(fileURLToPath(entryUrl));
 const FABRIC_ENTRY_DIR = path.dirname(FABRIC_EXTENSION_ENTRY_PATH);
 const FABRIC_RUNTIME_PATHS = {
-  extension: FABRIC_EXTENSION_ENTRY_PATH,
+  extension: childExtensionPath(FABRIC_EXTENSION_ENTRY_PATH),
   worker: path.join(FABRIC_ENTRY_DIR, "worker.js"),
   residentHost: path.join(FABRIC_ENTRY_DIR, "residency", "launcher.js"),
   skills: path.resolve(FABRIC_ENTRY_DIR, "..", "skillsets"),
