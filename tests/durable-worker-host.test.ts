@@ -343,6 +343,21 @@ export default function () {
     } finally { await host.stop(); }
   }, 30000);
 
+  it("initializes the theme before extensions read ctx.ui.theme, as native RPC mode does", async () => {
+    const file = path.join(outside, "theme-probe.ts");
+    fs.writeFileSync(file, `export default function (pi) {
+  pi.on("session_start", (_event, ctx) => { ctx.ui.setStatus("theme-probe", ctx.ui.theme.fg("muted", "themed")); });
+}
+`);
+    const host = await worker("theme-init", ["--no-tools", "-e", file]);
+    try {
+      const outcome = await host.wait(message => message.type === "extension_error"
+        || (message.type === "extension_ui_request" && message.method === "setStatus" && message.statusKey === "theme-probe"));
+      expect(outcome.type).toBe("extension_ui_request");
+      expect(outcome.statusText).toContain("themed");
+    } finally { await host.stop(); }
+  }, 30000);
+
   it("keeps unexported typebox subpaths fatal and names the cause and workaround", async () => {
     const probe = typeboxProbe("typebox-unexported", marker => `import fs from "node:fs";
 import * as missing from "typebox/does-not-exist";

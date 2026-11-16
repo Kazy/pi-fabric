@@ -5,7 +5,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   AgentSessionRuntime, createAgentSessionServices, createCodemodeExtension,
   createMcpExtension, createToolSearchExtension, ExtensionRunner, getAgentDir,
-  hasTrustRequiringProjectResources, ProjectTrustStore, resolveCliModel,
+  hasTrustRequiringProjectResources, initTheme, ProjectTrustStore, resolveCliModel,
   runRpcMode, SessionManager, SettingsManager,
   type CreateAgentSessionRuntimeFactory, type LoadExtensionsResult,
   type ProjectTrustContext, type ProjectTrustHandler,
@@ -116,6 +116,9 @@ export async function createDurableWorkerRuntime(options: DurableWorkerOptions):
     await closeCurrent();
     const settings = SettingsManager.create(target.cwd, target.agentDir, { projectTrusted: false });
     await configureDurableHttp(settings);
+    // Pi's CLI sets the global theme in every mode, and extensions read
+    // ctx.ui.theme in RPC mode too. Without it their first theme access throws.
+    if (first) initTheme(settings.getTheme(), false);
     const services = await createAgentSessionServices({
       cwd: target.cwd, agentDir: target.agentDir, settingsManager: settings,
       modelRuntimeSignal: AbortSignal.timeout(15_000),
